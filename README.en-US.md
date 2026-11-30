@@ -2,7 +2,7 @@
 
 # FIAP Games — Notifications API
 
-Welcome emails and purchase confirmations. Console delivery by default; real delivery via Resend is an opt-in config switch (`Email:Provider=resend`). Owns the `notifications` Postgres schema.
+The **read-only** admin view of notifications. Sending is no longer done here: welcome and purchase emails are sent by [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (an AWS Lambda triggered by SQS), which records every outcome in DynamoDB — this service only reads that table so the admin audit screens keep working. It owns no database and no schema.
 
 ## Run standalone
 
@@ -11,7 +11,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Brings up this service plus its own Postgres and RabbitMQ. API on `localhost:8082`, Swagger at `/swagger`.
+Brings up this service plus RabbitMQ and DynamoDB Local (with the table created), no AWS account needed. API on `localhost:8082`, Swagger at `/swagger`.
 
 ## Run as part of the system
 
@@ -19,16 +19,17 @@ Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Hel
 
 ## What's here
 
-- `Domain/Notification.cs` — one row per notification sent, deduplicated by key, storing the actual provider request/response payload (real JSON even for the console channel's own synthetic record).
-- `Domain/UserProjection.cs` — a local read-model (UserId → Name/Email) kept current from `UserCreatedEvent`, since `PaymentProcessedEvent`'s fixed contract carries only a `UserId` and this service needs an address to send to.
-- Consumes `UserCreatedEvent` (welcome email) and `PaymentProcessedEvent` (purchase confirmation or failure notice) — both idempotent, keyed by a dedupe key.
+- `Infrastructure/Dynamo/DynamoNotificationReader.cs` — the only data access: Queries the function's `by-created` / `by-order` indexes. Its item shape is a contract with `notifications-function`; the tests pin it.
+- The one RabbitMQ consumer left is `TokenRevokedEvent` (so a logged-out admin token stops working here too, `../documentation/spec/notes.md` 84). It no longer consumes `UserCreatedEvent` or `PaymentProcessedEvent`.
+- Paging is cut from the matching set (DynamoDB has no OFFSET), read in full up to 2000 rows — plenty for an admin audit view.
 - `GET /api/notifications?orderId=` — admin-only, one order's notifications.
 - `GET /api/notifications/admin` — admin-only, paginated, filterable by `type`/`status`/`from`/`to`; every notification across every order, not just one (`../documentation/spec/notes.md` 43).
 
 ## Test
 
 ```bash
-cd tests/FiapGames.Notifications.Tests && dotnet test
+cd tests/FiapGames.Notifications.Tests && dotnet test   # DynamoDB reader tests are skipped without DYNAMODB_ENDPOINT
+# with DynamoDB Local running:  DYNAMODB_ENDPOINT=http://localhost:8000 dotnet test
 ```
 
 ## Documentation

@@ -2,7 +2,7 @@
 
 # FIAP Games — Notifications API
 
-E-mails de boas-vindas e confirmações de compra. Entrega via console por padrão; a entrega real via Resend é uma opção de configuração (`Email:Provider=resend`). Dono do schema `notifications` no Postgres.
+A visão administrativa **somente leitura** das notificações. O envio não é mais feito aqui: os e-mails de boas-vindas e de compra são enviados pela [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (uma AWS Lambda acionada por SQS), que registra cada resultado no DynamoDB — este serviço apenas lê essa tabela, para que as telas de auditoria do admin continuem funcionando. Não é dono de banco nem de schema.
 
 ## Rodar de forma independente
 
@@ -11,7 +11,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Sobe este serviço mais seu próprio Postgres e RabbitMQ. API em `localhost:8082`, Swagger em `/swagger`.
+Sobe este serviço mais RabbitMQ e DynamoDB Local (com a tabela criada), sem precisar de conta AWS. API em `localhost:8082`, Swagger em `/swagger`.
 
 ## Rodar como parte do sistema
 
@@ -19,16 +19,17 @@ Implantado pelo chart Helm [`orchestration`](https://github.com/tc2-fiap/orchest
 
 ## O que tem aqui
 
-- `Domain/Notification.cs` — uma linha por notificação enviada, deduplicada por chave, armazenando o payload real de request/response do provedor (JSON real mesmo para o próprio registro sintético do canal console).
-- `Domain/UserProjection.cs` — um read-model local (UserId → Name/Email) mantido atualizado a partir do `UserCreatedEvent`, já que o contrato fixo do `PaymentProcessedEvent` carrega apenas um `UserId`, e este serviço precisa de um endereço para enviar.
-- Consome `UserCreatedEvent` (e-mail de boas-vindas) e `PaymentProcessedEvent` (confirmação de compra ou aviso de falha) — ambos idempotentes, controlados por uma chave de dedupe.
+- `Infrastructure/Dynamo/DynamoNotificationReader.cs` — o único acesso a dados: faz Query nos índices `by-created` / `by-order` da função. O formato do item é um contrato com a `notifications-function`; os testes o fixam.
+- O único consumer de RabbitMQ que sobrou é o de `TokenRevokedEvent` (para que um token de admin que fez logout deixe de funcionar aqui também, `../documentation/spec/notes.md` 84). Ele não consome mais `UserCreatedEvent` nem `PaymentProcessedEvent`.
+- A paginação é recortada do conjunto que casa com o filtro (o DynamoDB não tem OFFSET), lido por inteiro até 2000 linhas — de sobra para uma tela de auditoria.
 - `GET /api/notifications?orderId=` — somente admin, notificações de um pedido.
 - `GET /api/notifications/admin` — somente admin, paginado, filtrável por `type`/`status`/`from`/`to`; toda notificação entre todos os pedidos, não só um (`../documentation/spec/notes.md` 43).
 
 ## Testar
 
 ```bash
-cd tests/FiapGames.Notifications.Tests && dotnet test
+cd tests/FiapGames.Notifications.Tests && dotnet test   # os testes do leitor DynamoDB são pulados sem DYNAMODB_ENDPOINT
+# com o DynamoDB Local rodando:  DYNAMODB_ENDPOINT=http://localhost:8000 dotnet test
 ```
 
 ## Documentação

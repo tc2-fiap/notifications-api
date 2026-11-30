@@ -1,3 +1,5 @@
+using FiapGames.Notifications.Api.Domain;
+
 namespace FiapGames.Notifications.Api.Application.Dtos;
 
 public sealed record NotificationResponse(
@@ -14,17 +16,17 @@ public sealed record NotificationResponse(
     string? ProviderResponsePayload,
     DateTime CreatedAtUtc)
 {
-    public static NotificationResponse FromDomain(Domain.Notification notification) => new(
-        notification.Id,
-        notification.Type.ToString(),
-        notification.UserId,
-        notification.OrderId,
-        notification.Recipient,
-        notification.Subject,
-        notification.Body,
-        notification.Channel.ToString(),
-        notification.Status.ToString(),
-        notification.ProviderRequestPayload,
-        notification.ProviderResponsePayload,
-        notification.CreatedAtUtc);
+    public static NotificationResponse FromRecord(NotificationRecord n) => new(
+        n.Id,
+        n.Type,
+        n.UserId,
+        n.OrderId,
+        n.Recipient,
+        n.Subject,
+        n.Body,
+        n.Channel,
+        n.Status,
+        n.ProviderRequestPayload,
+        n.ProviderResponsePayload,
+        n.CreatedAtUtc);
 }

@@ -15,6 +15,11 @@ jobs:
   build-and-test:
     name: Build & Test
     runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 8000:8000
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,7 +35,9 @@ jobs:
       - name: Build
         run: dotnet build tests/FiapGames.Notifications.Tests/FiapGames.Notifications.Tests.csproj --no-restore --configuration Release
 
-      - name: Test
+      - name: Test (including the DynamoDB reader tests against DynamoDB Local)
+        env:
+          DYNAMODB_ENDPOINT: http://localhost:8000
         run: dotnet test tests/FiapGames.Notifications.Tests/FiapGames.Notifications.Tests.csproj --no-build --configuration Release --verbosity normal
 
   docker-build-and-push:

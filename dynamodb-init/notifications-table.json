@@ -1,0 +1,29 @@
+{
+  "TableName": "notifications",
+  "BillingMode": "PAY_PER_REQUEST",
+  "AttributeDefinitions": [
+    { "AttributeName": "DedupeKey", "AttributeType": "S" },
+    { "AttributeName": "ListKey", "AttributeType": "S" },
+    { "AttributeName": "CreatedAtUtc", "AttributeType": "S" },
+    { "AttributeName": "OrderId", "AttributeType": "S" }
+  ],
+  "KeySchema": [{ "AttributeName": "DedupeKey", "KeyType": "HASH" }],
+  "GlobalSecondaryIndexes": [
+    {
+      "IndexName": "by-created",
+      "KeySchema": [
+        { "AttributeName": "ListKey", "KeyType": "HASH" },
+        { "AttributeName": "CreatedAtUtc", "KeyType": "RANGE" }
+      ],
+      "Projection": { "ProjectionType": "ALL" }
+    },
+    {
+      "IndexName": "by-order",
+      "KeySchema": [
+        { "AttributeName": "OrderId", "KeyType": "HASH" },
+        { "AttributeName": "CreatedAtUtc", "KeyType": "RANGE" }
+      ],
+      "Projection": { "ProjectionType": "ALL" }
+    }
+  ]
+}

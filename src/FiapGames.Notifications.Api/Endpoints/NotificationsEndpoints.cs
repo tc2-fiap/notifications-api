@@ -8,10 +8,10 @@ public static class NotificationsEndpoints
 {
     public static IEndpointRouteBuilder MapNotificationsEndpoints(this IEndpointRouteBuilder endpoints, Func<IResult> getVersion)
     {
-        endpoints.MapGet("/api/notifications", async (Guid orderId, INotificationRepository repository, CancellationToken cancellationToken) =>
+        endpoints.MapGet("/api/notifications", async (Guid orderId, INotificationReader reader, CancellationToken cancellationToken) =>
         {
-            var notifications = await repository.GetByOrderIdAsync(orderId, cancellationToken);
-            return Results.Ok(notifications.Select(NotificationResponse.FromDomain));
+            var notifications = await reader.GetByOrderIdAsync(orderId, cancellationToken);
+            return Results.Ok(notifications.Select(NotificationResponse.FromRecord));
         })
         .WithTags("Notifications")
         .RequireAuthorization(p => p.RequireRole("Admin"));
@@ -22,11 +22,11 @@ public static class NotificationsEndpoints
             string? status,
             DateTime? from,
             DateTime? to,
-            INotificationRepository repository,
+            INotificationReader reader,
             CancellationToken cancellationToken) =>
         {
-            var paged = await repository.GetAllAdminAsync(request, type, status, from, to, cancellationToken);
-            var items = paged.Items.Select(NotificationResponse.FromDomain).ToList();
+            var paged = await reader.GetAllAdminAsync(request, type, status, from, to, cancellationToken);
+            var items = paged.Items.Select(NotificationResponse.FromRecord).ToList();
             return Results.Ok(new PagedResult<NotificationResponse>(items, paged.TotalCount, paged.Page, paged.PageSize));
         })
         .WithTags("Notifications")

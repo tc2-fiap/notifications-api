@@ -19,38 +19,6 @@ spec:
         runAsNonRoot: true
         runAsUser: 1654
       automountServiceAccountToken: false
-      initContainers:
-        # See users-api's deployment.yaml for why this guards against a
-        # transient crash on a genuinely cold cluster bring-up.
-        - name: wait-for-postgres
-          image: postgres:16-alpine
-          securityContext:
-            runAsUser: 70
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 16Mi
-            limits:
-              cpu: 50m
-              memory: 32Mi
-          command:
-            - sh
-            - -c
-            - until pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT"; do echo waiting for postgres; sleep 2; done
-          env:
-            - name: POSTGRES_HOST
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: POSTGRES_HOST
-            - name: POSTGRES_PORT
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: POSTGRES_PORT
       containers:
         - name: notifications-api
           securityContext:
@@ -71,36 +39,28 @@ spec:
           env:
             - name: ASPNETCORE_ENVIRONMENT
               value: "Production"
-            - name: Postgres__Host
+            - name: Dynamo__NotificationsTable
               valueFrom:
                 configMapKeyRef:
                   name: notifications-api-config
-                  key: POSTGRES_HOST
-            - name: Postgres__Port
+                  key: DYNAMO_NOTIFICATIONS_TABLE
+            - name: Dynamo__Region
               valueFrom:
                 configMapKeyRef:
                   name: notifications-api-config
-                  key: POSTGRES_PORT
-            - name: Postgres__Database
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: POSTGRES_DATABASE
-            - name: Postgres__Username
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: POSTGRES_USERNAME
-            - name: Postgres__SearchPath
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: POSTGRES_SEARCHPATH
-            - name: Postgres__Password
+                  key: DYNAMO_REGION
+            # Read by the AWS SDK's default credential chain. The IAM user behind this
+            # key can only GetItem/Query the notifications table and its indexes.
+            - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
-                  name: postgres-credentials
-                  key: NOTIFICATIONS_DB_PASSWORD
+                  name: aws-credentials
+                  key: READER_AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aws-credentials
+                  key: READER_AWS_SECRET_ACCESS_KEY
             - name: RabbitMq__Host
               value: "rabbitmq"
             - name: RabbitMq__VirtualHost
@@ -135,16 +95,6 @@ spec:
                 configMapKeyRef:
                   name: jwt-config
                   key: JWT_EXPIRY_MINUTES
-            - name: Email__Provider
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: EMAIL_PROVIDER
-            - name: Resend__ApiKey
-              valueFrom:
-                secretKeyRef:
-                  name: resend-credentials
-                  key: RESEND_API_KEY
           readinessProbe:
             httpGet:
               path: /health
