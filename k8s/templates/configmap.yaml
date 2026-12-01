@@ -6,4 +6,4 @@ metadata:
 data:
   # Fail at render time rather than crash-looping at runtime without a table.
   DYNAMO_NOTIFICATIONS_TABLE: {{ required "global.aws.notificationsTable is required: use the NotificationsTableName output of the notifications-function stack (see orchestration's README)" (.Values.global.aws).notificationsTable | quote }}
-  DYNAMO_REGION: {{ (.Values.global.aws).region | default "us-east-1" | quote }}
+  DYNAMO_REGION: {{ (.Values.global.aws).region | default "us-east-2" | quote }}
