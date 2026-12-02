@@ -8,7 +8,7 @@ The notifications service and the admin view of them. **Who processes** the welc
 - **`lambda`** — [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (an AWS Lambda triggered by SQS, fed by `sqs-bridge`) does it and records the outcome in DynamoDB; this service only reads that table.
 - **`both`** — both process every event (two rows per event), to compare them.
 
-Every notification has a **`source`** (`local` or `lambda`) in the API response, shown as a badge and filter in the admin screens. The admin endpoints read whichever stores are active (merged, newest first, when both are).
+Every notification has a **`source`** in the API response (`local`, `lambda` for the function on AWS, or `lambda-local` for the same function on the local stand-in), shown as a badge and filter in the admin screens. The admin endpoints read whichever stores are active (merged, newest first, when both are).
 
 ## Configuration
 

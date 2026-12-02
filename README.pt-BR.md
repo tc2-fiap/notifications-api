@@ -8,7 +8,7 @@ O serviço de notificações e a visão administrativa delas. **Quem processa** 
 - **`lambda`** — a [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (uma AWS Lambda acionada por SQS, alimentada pelo `sqs-bridge`) faz isso e registra o resultado no DynamoDB; este serviço só lê essa tabela.
 - **`both`** — os dois processam cada evento (duas linhas por evento), para compará-los.
 
-Toda notificação tem um **`source`** (`local` ou `lambda`) na resposta da API, mostrado como selo e filtro nas telas do admin. Os endpoints de admin leem os armazenamentos ativos (mesclados, do mais novo ao mais antigo, quando são os dois).
+Toda notificação tem um **`source`** na resposta da API (`local`, `lambda` para a função na AWS ou `lambda-local` para a mesma função no runner local), mostrado como selo e filtro nas telas do admin. Os endpoints de admin leem os armazenamentos ativos (mesclados, do mais novo ao mais antigo, quando são os dois).
 
 ## Configuração
 
