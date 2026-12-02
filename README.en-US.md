@@ -14,15 +14,16 @@ Every notification has a **`source`** in the API response (`local`, `lambda` for
 
 | Variable | Used in | Meaning |
 |---|---|---|
-| `Notifications__Processor` | all | `local` (default), `lambda` or `both` |
-| `Postgres__Host`, `Postgres__Port`, `Postgres__Database`, `Postgres__Username`, `Postgres__Password`, `Postgres__SearchPath` | `local`, `both` | the service's own schema |
+| `Notifications__Processor` | all | who processes new notifications: `local` (default), `lambda` or `both` |
+| `Notifications__LambdaTarget` | all | which Lambda variant receives the new ones: `aws` or `local` (empty: the one that is configured, AWS first) |
+| `Postgres__Host`, `Postgres__Port`, `Postgres__Database`, `Postgres__Username`, `Postgres__Password`, `Postgres__SearchPath` | `local`, `both` to process; any mode to read | the service's own schema (the `local` source) |
 | `Email__Provider` (`console` or `resend`), `Resend__ApiKey` | `local`, `both` | how the e-mail is "sent" |
-| `Dynamo__NotificationsTable` | `lambda`, `both` | table `notifications-function` writes (required in those modes) |
-| `Dynamo__ServiceUrl` | `lambda`, `both` | DynamoDB endpoint override. **Set it for DynamoDB Local**, e.g. `http://dynamodb-local:8000`; leave it empty for AWS. When set, fixed placeholder credentials are used |
-| `Dynamo__Region` | `lambda`, `both` | AWS region (`us-east-2` if unset) |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `lambda`, `both` on AWS | the IAM user that may only `GetItem` / `Query` the table |
+| `Dynamo__NotificationsTable` | any mode | table `notifications-function` writes on AWS (the `lambda` source); empty leaves it unconfigured |
+| `Dynamo__Region` | any mode | AWS region (`us-east-2` if unset) |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | with `Dynamo__NotificationsTable` | the IAM user that may only `GetItem` / `Query` the table |
+| `DynamoLocal__ServiceUrl`, `DynamoLocal__NotificationsTable` | any mode | DynamoDB Local, e.g. `http://dynamodb-local:8000` (the `lambda-local` source; fixed placeholder credentials are used) |
 
-The Lambda path reads either a local DynamoDB (`Dynamo__ServiceUrl` set) or the real one; in the chart that is `global.aws.local.enabled=true` versus `global.aws.notificationsTable` plus `aws.reader.*`.
+**Reading does not depend on the processor.** Every source that is configured can be listed: `local` (PostgreSQL), `lambda-local` (DynamoDB Local) and `lambda` (DynamoDB on AWS), and the local and AWS ones can coexist. In the chart that is `global.aws.local.enabled=true` for `lambda-local` and `global.aws.notificationsTable` plus `aws.reader.*` for `lambda`; Helm sets where new notifications go with `global.notifications.processor` and `global.notifications.lambdaTarget`.
 
 ## Run standalone
 
@@ -44,7 +45,8 @@ Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Hel
 - `TokenRevokedEvent` is consumed in every mode (so a logged-out admin token stops working here too, `../documentation/spec/notes.md` 84).
 - Paging is cut from the matching set (DynamoDB has no OFFSET), read in full up to 2000 rows — plenty for an admin audit view.
 - `GET /api/notifications?orderId=` — admin-only, one order's notifications.
-- `GET /api/notifications/admin` — admin-only, paginated, filterable by `type`/`status`/`from`/`to`; every notification across every order, not just one (`../documentation/spec/notes.md` 43).
+- `GET /api/notifications/admin` — admin-only, paginated, filterable by `type`/`status`/`from`/`to`; every notification across every order, not just one (`../documentation/spec/notes.md` 43). With `?source=local|lambda-local|lambda` it lists one source only: 409 when that source is not configured, 503 when it cannot be read (ProblemDetails with `reason` and `detail`), 400 for an unknown source. Each notification has `source` and `origin` (`notifications-api` or `notifications-function`).
+- `GET /api/notifications/admin/sources` — admin-only, the state of each source: `state` (`available`, `disabled`, `unreachable`), `reason` (`not-configured`, `unreachable`, `access-denied`, `table-missing`, `error`), `detail` and `processing` (whether it receives new notifications in the current mode). The admin screen builds its three tabs from it.
 
 ## Test
 
