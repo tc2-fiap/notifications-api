@@ -10,7 +10,19 @@ O serviço de notificações e a visão administrativa delas. **Quem processa** 
 
 Toda notificação tem um **`source`** (`local` ou `lambda`) na resposta da API, mostrado como selo e filtro nas telas do admin. Os endpoints de admin leem os armazenamentos ativos (mesclados, do mais novo ao mais antigo, quando são os dois).
 
-(Texto anterior, ainda válido para o modo `lambda`:) A visão administrativa **somente leitura** das notificações. O envio não é mais feito aqui: os e-mails de boas-vindas e de compra são enviados pela [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (uma AWS Lambda acionada por SQS), que registra cada resultado no DynamoDB — este serviço apenas lê essa tabela, para que as telas de auditoria do admin continuem funcionando. Não é dono de banco nem de schema.
+## Configuração
+
+| Variável | Usada em | Significado |
+|---|---|---|
+| `Notifications__Processor` | todos | `local` (padrão), `lambda` ou `both` |
+| `Postgres__Host`, `Postgres__Port`, `Postgres__Database`, `Postgres__Username`, `Postgres__Password`, `Postgres__SearchPath` | `local`, `both` | o schema próprio do serviço |
+| `Email__Provider` (`console` ou `resend`), `Resend__ApiKey` | `local`, `both` | como o e-mail é "enviado" |
+| `Dynamo__NotificationsTable` | `lambda`, `both` | tabela que a `notifications-function` grava (obrigatória nesses modos) |
+| `Dynamo__ServiceUrl` | `lambda`, `both` | substitui o endpoint do DynamoDB. **Defina para o DynamoDB Local**, por exemplo `http://dynamodb-local:8000`; deixe vazia na AWS. Quando definida, usa credenciais fixas de mentira |
+| `Dynamo__Region` | `lambda`, `both` | região da AWS (`us-east-2` se ausente) |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `lambda`, `both` na AWS | o usuário IAM que só pode fazer `GetItem` / `Query` na tabela |
+
+O caminho `lambda` lê um DynamoDB local (com `Dynamo__ServiceUrl`) ou o real; no chart isso é `global.aws.local.enabled=true` contra `global.aws.notificationsTable` mais `aws.reader.*`.
 
 ## Rodar de forma independente
 
@@ -19,11 +31,11 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Sobe este serviço mais RabbitMQ e DynamoDB Local (com a tabela criada), sem precisar de conta AWS. API em `localhost:8082`, Swagger em `/swagger`.
+Sobe este serviço em modo `lambda` (só lê) mais RabbitMQ e DynamoDB Local (com a tabela criada), sem precisar de conta AWS (`Dynamo__ServiceUrl` aponta para ele). O fluxo `local` precisa de PostgreSQL, que só o sistema completo traz. API em `localhost:8082`, Swagger em `/swagger`.
 
 ## Rodar como parte do sistema
 
-Implantado pelo chart Helm [`orchestration`](https://github.com/tc2-fiap/orchestration) junto com os outros serviços e o frontend — ver [`../orchestration/README.pt-BR.md`](../orchestration/README.pt-BR.md). Acessado pelo API Gateway Kong (a entrada única) em `/api/notifications/*` (somente admin).
+Implantado pelo chart Helm [`orchestration`](https://github.com/tc2-fiap/orchestration) junto com os outros serviços e o frontend — ver [`../orchestration/README.pt-BR.md`](../orchestration/README.pt-BR.md). Com `global.aws.local.enabled=true` (ou `make local-aws` no Compose) o modo `lambda` lê um DynamoDB Local que o runner da função preenche, sem conta AWS. Acessado pelo API Gateway Kong (a entrada única) em `/api/notifications/*` (somente admin).
 
 ## O que tem aqui
 
@@ -43,4 +55,4 @@ Os testes de integração sobem Postgres (e, no catálogo, MongoDB; nas notifica
 
 ## Documentação
 
-A arquitetura completa, os contratos de eventos e o registro de decisões do projeto vivem no repositório `documentation` — [`github.com/tc2-fiap/documentation`](https://github.com/tc2-fiap/documentation) (ou `../documentation/` se você o tiver clonado como irmão) — ver [`ARCHITECTURE.pt-BR.md`](https://github.com/tc2-fiap/documentation/blob/main/architecture/ARCHITECTURE.pt-BR.md) e [`instructions.md`](https://github.com/tc2-fiap/documentation/blob/main/spec/instructions.md) §4.5 (em inglês).
+A arquitetura completa, os contratos de eventos e o registro de decisões do projeto vivem no repositório `documentation` — [`github.com/tc2-fiap/documentation`](https://github.com/tc2-fiap/documentation) (ou `../documentation/` se você o tiver clonado como irmão) — ver [`ARCHITECTURE.md`](https://github.com/tc2-fiap/documentation/blob/main/architecture/ARCHITECTURE.md) e [`instructions.md`](https://github.com/tc2-fiap/documentation/blob/main/spec/instructions.md) §4.5 (em inglês).

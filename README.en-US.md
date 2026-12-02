@@ -10,6 +10,20 @@ The notifications service and the admin view of them. **Who processes** the welc
 
 Every notification has a **`source`** (`local` or `lambda`) in the API response, shown as a badge and filter in the admin screens. The admin endpoints read whichever stores are active (merged, newest first, when both are).
 
+## Configuration
+
+| Variable | Used in | Meaning |
+|---|---|---|
+| `Notifications__Processor` | all | `local` (default), `lambda` or `both` |
+| `Postgres__Host`, `Postgres__Port`, `Postgres__Database`, `Postgres__Username`, `Postgres__Password`, `Postgres__SearchPath` | `local`, `both` | the service's own schema |
+| `Email__Provider` (`console` or `resend`), `Resend__ApiKey` | `local`, `both` | how the e-mail is "sent" |
+| `Dynamo__NotificationsTable` | `lambda`, `both` | table `notifications-function` writes (required in those modes) |
+| `Dynamo__ServiceUrl` | `lambda`, `both` | DynamoDB endpoint override. **Set it for DynamoDB Local**, e.g. `http://dynamodb-local:8000`; leave it empty for AWS. When set, fixed placeholder credentials are used |
+| `Dynamo__Region` | `lambda`, `both` | AWS region (`us-east-2` if unset) |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `lambda`, `both` on AWS | the IAM user that may only `GetItem` / `Query` the table |
+
+The Lambda path reads either a local DynamoDB (`Dynamo__ServiceUrl` set) or the real one; in the chart that is `global.aws.local.enabled=true` versus `global.aws.notificationsTable` plus `aws.reader.*`.
+
 ## Run standalone
 
 ```bash
@@ -21,7 +35,7 @@ Brings up this service in `lambda` mode (it only reads) plus RabbitMQ and Dynamo
 
 ## Run as part of the system
 
-Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Helm chart alongside the other services and the frontend — see [`../orchestration/README.en-US.md`](../orchestration/README.en-US.md). Reached through the Kong API Gateway (the single entry point) at `/api/notifications/*` (admin-only).
+Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Helm chart alongside the other services and the frontend — see [`../orchestration/README.en-US.md`](../orchestration/README.en-US.md). With `global.aws.local.enabled=true` (or `make local-aws` on Compose) the `lambda` mode reads a DynamoDB Local that the function runner fills, no AWS account needed. Reached through the Kong API Gateway (the single entry point) at `/api/notifications/*` (admin-only).
 
 ## What's here
 
@@ -42,4 +56,4 @@ The integration tests start a real Postgres (plus MongoDB in the catalog and Dyn
 
 ## Documentation
 
-Full architecture, event contracts, and the project-wide decision record live in the `documentation` repo — [`github.com/tc2-fiap/documentation`](https://github.com/tc2-fiap/documentation) (or `../documentation/` if you have it cloned as a sibling) — see [`ARCHITECTURE.en-US.md`](https://github.com/tc2-fiap/documentation/blob/main/architecture/ARCHITECTURE.en-US.md) and [`instructions.md`](https://github.com/tc2-fiap/documentation/blob/main/spec/instructions.md) §4.5.
+Full architecture, event contracts, and the project-wide decision record live in the `documentation` repo — [`github.com/tc2-fiap/documentation`](https://github.com/tc2-fiap/documentation) (or `../documentation/` if you have it cloned as a sibling) — see [`ARCHITECTURE.md`](https://github.com/tc2-fiap/documentation/blob/main/architecture/ARCHITECTURE.md) and [`instructions.md`](https://github.com/tc2-fiap/documentation/blob/main/spec/instructions.md) §4.5.
