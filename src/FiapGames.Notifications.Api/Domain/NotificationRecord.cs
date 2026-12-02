@@ -27,6 +27,12 @@ public sealed record NotificationRecord(
     /// <summary>Processed by notifications-function on the local stand-in (the runner), stored in DynamoDB Local.</summary>
     public const string LambdaLocalSource = "lambda-local";
 
+    /// <summary>The service that does the processing for a source: the function for both Lambda variants, this service otherwise.</summary>
+    public const string FunctionOrigin = "notifications-function";
+    public const string ApiOrigin = "notifications-api";
+
+    public static string OriginOf(string source) => source == LocalSource ? ApiOrigin : FunctionOrigin;
+
     /// <summary>Processed by this service's own consumers inside the cluster, stored in PostgreSQL.</summary>
     public const string LocalSource = "local";
 }

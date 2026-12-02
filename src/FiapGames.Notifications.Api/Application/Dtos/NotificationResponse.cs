@@ -15,7 +15,8 @@ public sealed record NotificationResponse(
     string? ProviderRequestPayload,
     string? ProviderResponsePayload,
     DateTime CreatedAtUtc,
-    string Source)
+    string Source,
+    string Origin)
 {
     public static NotificationResponse FromRecord(NotificationRecord n) => new(
         n.Id,
@@ -30,5 +31,6 @@ public sealed record NotificationResponse(
         n.ProviderRequestPayload,
         n.ProviderResponsePayload,
         n.CreatedAtUtc,
-        n.Source);
+        n.Source,
+        NotificationRecord.OriginOf(n.Source));
 }

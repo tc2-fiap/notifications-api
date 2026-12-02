@@ -59,9 +59,10 @@ public sealed class NotificationsApiFactory : WebApplicationFactory<Program>
 
         if (_dynamoEndpoint is not null)
         {
-            builder.UseSetting("Dynamo:NotificationsTable", _dynamoTable);
-            builder.UseSetting("Dynamo:ServiceUrl", _dynamoEndpoint);
-            builder.UseSetting("Dynamo:Region", "us-east-1");
+            // The factory's DynamoDB is DynamoDB Local, i.e. the "lambda-local" source.
+            builder.UseSetting("DynamoLocal:NotificationsTable", _dynamoTable);
+            builder.UseSetting("DynamoLocal:ServiceUrl", _dynamoEndpoint);
+            builder.UseSetting("DynamoLocal:Region", "us-east-1");
         }
 
         builder.ConfigureTestServices(services =>

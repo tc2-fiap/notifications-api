@@ -1,7 +1,6 @@
 {{- $p := (.Values.global.notifications).processor | default "local" }}
 {{- if not (has $p (list "local" "lambda" "both")) }}{{ fail (printf "global.notifications.processor must be local, lambda or both (got %q)" $p) }}{{ end }}
-{{- $local := or (eq $p "local") (eq $p "both") }}
-{{- $lambda := or (eq $p "lambda") (eq $p "both") }}
+{{- $awsRead := ((.Values.global).aws | default dict).notificationsTable }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,7 +24,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       automountServiceAccountToken: false
-{{- if $local }}
       initContainers:
         # See users-api's deployment.yaml for why this guards against a
         # transient crash on a genuinely cold cluster bring-up.
@@ -58,7 +56,6 @@ spec:
                 configMapKeyRef:
                   name: notifications-api-config
                   key: POSTGRES_PORT
-{{- end }}
       containers:
         - name: notifications-api
           securityContext:
@@ -84,7 +81,11 @@ spec:
               value: "Production"
             - name: Notifications__Processor
               value: {{ $p | quote }}
-{{- if $local }}
+            - name: Notifications__LambdaTarget
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: NOTIFICATIONS_LAMBDA_TARGET
             - name: Postgres__Host
               valueFrom:
                 configMapKeyRef:
@@ -120,23 +121,29 @@ spec:
                 configMapKeyRef:
                   name: notifications-api-config
                   key: EMAIL_PROVIDER
-{{- end }}
-{{- if $lambda }}
+            # Lambda on AWS (source "lambda"): only when a table is configured. Empty values leave the source unconfigured.
             - name: Dynamo__NotificationsTable
               valueFrom:
                 configMapKeyRef:
                   name: notifications-api-config
                   key: DYNAMO_NOTIFICATIONS_TABLE
-            - name: Dynamo__ServiceUrl
-              valueFrom:
-                configMapKeyRef:
-                  name: notifications-api-config
-                  key: DYNAMO_SERVICE_URL
             - name: Dynamo__Region
               valueFrom:
                 configMapKeyRef:
                   name: notifications-api-config
                   key: DYNAMO_REGION
+            # Lambda local (source "lambda-local"): DynamoDB Local, only when global.aws.local.enabled.
+            - name: DynamoLocal__ServiceUrl
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: DYNAMO_LOCAL_SERVICE_URL
+            - name: DynamoLocal__NotificationsTable
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: DYNAMO_LOCAL_NOTIFICATIONS_TABLE
+{{- if $awsRead }}
             # Read by the AWS SDK's default credential chain. The IAM user behind this
             # key can only GetItem/Query the notifications table and its indexes.
             - name: AWS_ACCESS_KEY_ID

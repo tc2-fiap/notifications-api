@@ -202,13 +202,122 @@ public class NotificationsApiIntegrationTests(PostgresFixture postgres)
         Assert.Equal(2, byOrder.GetArrayLength()); // one from Postgres (local), one from DynamoDB (lambda)
     }
 
+    // --- the sources: which work, and why not ---------------------------------------------------------------------------
+
+    private static JsonElement Source(JsonElement sources, string name) =>
+        sources.EnumerateArray().Single(s => s.GetProperty("source").GetString() == name);
+
     [SkippableFact]
-    public void An_unknown_processor_or_a_missing_dynamo_table_stops_the_service_at_startup()
+    public async Task In_local_mode_the_local_source_works_and_receives_notifications_and_the_others_say_what_to_configure()
+    {
+        postgres.SkipIfUnavailable();
+        using var factory = new NotificationsApiFactory("local", postgres);
+        var admin = factory.ClientFor("Admin");
+
+        var sources = await Json(await admin.GetAsync("/api/notifications/admin/sources"));
+
+        Assert.Equal("available", Source(sources, "local").GetProperty("state").GetString());
+        Assert.True(Source(sources, "local").GetProperty("processing").GetBoolean());
+        Assert.Equal("not-configured", Source(sources, "lambda-local").GetProperty("reason").GetString());
+        Assert.Equal("DynamoLocal:ServiceUrl", Source(sources, "lambda-local").GetProperty("detail").GetString());
+        Assert.Equal("not-configured", Source(sources, "lambda").GetProperty("reason").GetString());
+        Assert.Equal("Dynamo:NotificationsTable", Source(sources, "lambda").GetProperty("detail").GetString());
+    }
+
+    [SkippableFact]
+    public async Task In_lambda_mode_the_postgres_history_is_still_readable_but_no_longer_fed()
+    {
+        postgres.SkipIfUnavailable();
+        var order = Guid.NewGuid(); var user = Guid.NewGuid();
+        var table = await CreateNotificationsTable(order, user);
+        using var factory = new NotificationsApiFactory("lambda", postgres, DynamoEndpoint, table);
+        var admin = factory.ClientFor("Admin");
+
+        var sources = await Json(await admin.GetAsync("/api/notifications/admin/sources"));
+
+        Assert.Equal("available", Source(sources, "local").GetProperty("state").GetString());
+        Assert.False(Source(sources, "local").GetProperty("processing").GetBoolean());
+        Assert.Equal("available", Source(sources, "lambda-local").GetProperty("state").GetString());
+        Assert.True(Source(sources, "lambda-local").GetProperty("processing").GetBoolean());
+        Assert.Equal("notifications-function", Source(sources, "lambda-local").GetProperty("origin").GetString());
+        Assert.Equal("not-configured", Source(sources, "lambda").GetProperty("reason").GetString());
+    }
+
+    [SkippableFact]
+    public async Task Asking_for_one_source_returns_only_its_rows_with_the_function_as_origin()
+    {
+        var order = Guid.NewGuid(); var user = Guid.NewGuid();
+        var table = await CreateNotificationsTable(order, user);
+        using var factory = new NotificationsApiFactory("lambda", dynamoEndpoint: DynamoEndpoint, dynamoTable: table);
+        var admin = factory.ClientFor("Admin");
+
+        var rows = await Json(await admin.GetAsync("/api/notifications/admin?source=lambda-local"));
+
+        Assert.Equal(1, rows.GetProperty("totalCount").GetInt32());
+        var item = rows.GetProperty("items")[0];
+        Assert.Equal("notifications-function", item.GetProperty("origin").GetString());
+    }
+
+    [SkippableFact]
+    public async Task Asking_for_a_source_that_is_not_configured_is_a_409_with_the_reason()
+    {
+        var order = Guid.NewGuid(); var user = Guid.NewGuid();
+        var table = await CreateNotificationsTable(order, user);
+        using var factory = new NotificationsApiFactory("lambda", dynamoEndpoint: DynamoEndpoint, dynamoTable: table);
+        var admin = factory.ClientFor("Admin");
+
+        var notRead = await admin.GetAsync("/api/notifications/admin?source=lambda");
+        var body = JsonDocument.Parse(await notRead.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal(HttpStatusCode.Conflict, notRead.StatusCode);
+        Assert.Equal("not-configured", body.GetProperty("reason").GetString());
+        Assert.Equal("Dynamo:NotificationsTable", body.GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/notifications/admin?source=sideways")).StatusCode);
+    }
+
+    [SkippableFact]
+    public async Task A_table_that_does_not_exist_is_reported_as_table_missing_and_503()
+    {
+        Skip.If(DynamoEndpoint is null, "DynamoDB Local is not available.");
+        using var factory = new NotificationsApiFactory("lambda", dynamoEndpoint: DynamoEndpoint, dynamoTable: $"absent-{Guid.NewGuid():N}");
+        var admin = factory.ClientFor("Admin");
+
+        var sources = await Json(await admin.GetAsync("/api/notifications/admin/sources"));
+        var read = await admin.GetAsync("/api/notifications/admin?source=lambda-local");
+
+        Assert.Equal("unreachable", Source(sources, "lambda-local").GetProperty("state").GetString());
+        Assert.Equal("table-missing", Source(sources, "lambda-local").GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, read.StatusCode);
+    }
+
+    [SkippableFact]
+    public async Task A_dynamodb_that_refuses_connections_is_reported_as_unreachable()
+    {
+        using var factory = new NotificationsApiFactory("lambda", dynamoEndpoint: "http://127.0.0.1:1", dynamoTable: "any");
+        var admin = factory.ClientFor("Admin");
+
+        var sources = await Json(await admin.GetAsync("/api/notifications/admin/sources"));
+
+        Assert.Equal("unreachable", Source(sources, "lambda-local").GetProperty("state").GetString());
+        Assert.Equal("unreachable", Source(sources, "lambda-local").GetProperty("reason").GetString());
+    }
+
+    [SkippableFact]
+    public async Task A_player_cannot_read_the_sources()
+    {
+        postgres.SkipIfUnavailable();
+        using var factory = new NotificationsApiFactory("local", postgres);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await factory.ClientFor("Player").GetAsync("/api/notifications/admin/sources")).StatusCode);
+    }
+
+    [SkippableFact]
+    public void An_unknown_processor_or_local_processing_without_postgres_stops_the_service_at_startup()
     {
         postgres.SkipIfUnavailable();
 
         Assert.ThrowsAny<Exception>(() => new NotificationsApiFactory("sideways", postgres).CreateClient());
-        Assert.ThrowsAny<Exception>(() => new NotificationsApiFactory("lambda").CreateClient());
+        Assert.ThrowsAny<Exception>(() => new NotificationsApiFactory("local").CreateClient()); // local processing needs PostgreSQL
     }
 
     private static async Task WaitFor(Func<bool> condition)

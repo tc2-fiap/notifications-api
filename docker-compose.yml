@@ -48,12 +48,13 @@ services:
       - "8082:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      Dynamo__NotificationsTable: notifications
+      DynamoLocal__NotificationsTable: notifications
       # Standalone, this service reads DynamoDB Local (the Lambda path); the local flow needs Postgres, which
       # only the full system (orchestration) provides. See Notifications__Processor in the README.
       Notifications__Processor: lambda
-      Dynamo__Region: us-east-2
-      Dynamo__ServiceUrl: http://dynamodb:8000
+      DynamoLocal__Region: us-east-2
+      DynamoLocal__ServiceUrl: http://dynamodb:8000
+      Notifications__LambdaTarget: local
       RabbitMq__Host: rabbitmq
       RabbitMq__VirtualHost: "/"
       RabbitMq__Username: ${RABBITMQ_USER:-fiap}

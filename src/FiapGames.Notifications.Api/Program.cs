@@ -1,3 +1,4 @@
+using FiapGames.Notifications.Api.Domain;
 using FiapGames.Notifications.Api.Application.Abstractions;
 using FiapGames.Notifications.Api.Consumers;
 using Amazon.DynamoDBv2;
@@ -40,10 +41,29 @@ builder.Services.AddGlobalExceptionHandling();
 var processor = (builder.Configuration["Notifications:Processor"] ?? "local").Trim().ToLowerInvariant();
 if (processor is not ("local" or "lambda" or "both"))
     throw new InvalidOperationException($"Notifications:Processor must be local, lambda or both (got '{processor}').");
-var useLocal = processor is "local" or "both";
-var useLambda = processor is "lambda" or "both";
+var useLocal = processor is "local" or "both";     // this service processes new notifications (and stores them in PostgreSQL)
+var useLambda = processor is "lambda" or "both";   // the function processes them (Helm decides where it runs, see LambdaTarget)
 
-if (useLocal)
+// What can be READ is independent of who processes: each source below is readable whenever it is configured, so the admin screen
+// can list the history of a source that is no longer receiving new notifications. Helm decides the processing path.
+var postgresConfigured = !string.IsNullOrWhiteSpace(builder.Configuration["Postgres:Password"]);
+var awsTable = builder.Configuration["Dynamo:NotificationsTable"];                 // DynamoDB on AWS (source "lambda")
+var localDynamoUrl = builder.Configuration["DynamoLocal:ServiceUrl"];              // DynamoDB Local (source "lambda-local")
+var localDynamoTable = builder.Configuration["DynamoLocal:NotificationsTable"];
+var awsConfigured = !string.IsNullOrWhiteSpace(awsTable);
+var localDynamoConfigured = !string.IsNullOrWhiteSpace(localDynamoUrl) && !string.IsNullOrWhiteSpace(localDynamoTable);
+
+// Which Lambda variant receives the new notifications: Notifications:LambdaTarget (aws | local), set by Helm. Without it, the only
+// variant that is configured, preferring AWS.
+var configuredTarget = builder.Configuration["Notifications:LambdaTarget"];
+var lambdaTarget = (string.IsNullOrWhiteSpace(configuredTarget) ? (awsConfigured || !localDynamoConfigured ? "aws" : "local") : configuredTarget).Trim().ToLowerInvariant();
+if (lambdaTarget is not ("aws" or "local"))
+    throw new InvalidOperationException($"Notifications:LambdaTarget must be aws or local (got '{lambdaTarget}').");
+
+if (useLocal && !postgresConfigured)
+    throw new InvalidOperationException("Postgres:Password is required when Notifications:Processor is local or both.");
+
+if (postgresConfigured)
 {
     var postgresConnectionString =
         $"Host={builder.Configuration["Postgres:Host"] ?? "localhost"};" +
@@ -56,7 +76,10 @@ if (useLocal)
     builder.Services.AddDbContext<NotificationsDbContext>(options => options.UseNpgsql(postgresConnectionString));
     builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
     builder.Services.AddScoped<IUserProjectionRepository, UserProjectionRepository>();
+}
 
+if (useLocal)
+{
     // Strategy selected by configuration, mirroring payments-api's IPaymentGateway:
     // console is the default and the reliable demo signal; Resend is opt-in.
     switch (builder.Configuration["Email:Provider"] ?? "console")
@@ -76,43 +99,56 @@ if (useLocal)
     }
 }
 
-if (useLambda)
+// notifications-function (a Lambda, on AWS or its local stand-in) owns every write to its notifications table; this service only
+// reads it, with an IAM user that can do GetItem/Query and nothing else. Credentials for AWS come from the standard
+// AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY variables (a Kubernetes Secret) through the SDK's default chain.
+if (awsConfigured)
 {
-    // notifications-function (a Lambda) owns every write to the notifications table; this
-    // service only reads it, with an IAM user that can do GetItem/Query and nothing else.
-    // Credentials come from the standard AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY variables
-    // (a Kubernetes Secret) through the SDK's default chain.
-    var notificationsTable = builder.Configuration["Dynamo:NotificationsTable"];
-    if (string.IsNullOrWhiteSpace(notificationsTable))
-        throw new InvalidOperationException("Dynamo:NotificationsTable is required when Notifications:Processor is lambda or both (the notifications-function stack's NotificationsTableName output).");
-
-    builder.Services.AddSingleton<IAmazonDynamoDB>(_ =>
+    builder.Services.AddSingleton(_ =>
     {
-        var config = new AmazonDynamoDBConfig();
-        var serviceUrl = builder.Configuration["Dynamo:ServiceUrl"];
-        if (!string.IsNullOrWhiteSpace(serviceUrl))
-        {
-            // Only for local testing against DynamoDB Local.
-            config.ServiceURL = serviceUrl;
-            config.AuthenticationRegion = builder.Configuration["Dynamo:Region"] ?? "us-east-2";
-            return new AmazonDynamoDBClient(new Amazon.Runtime.BasicAWSCredentials("test", "test"), config);
-        }
-
-        config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(builder.Configuration["Dynamo:Region"] ?? "us-east-2");
-        return new AmazonDynamoDBClient(config);
+        var config = new AmazonDynamoDBConfig { RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(builder.Configuration["Dynamo:Region"] ?? "us-east-2") };
+        return new AwsDynamoReader(new DynamoNotificationReader(new AmazonDynamoDBClient(config), awsTable!));
     });
-    builder.Services.AddSingleton(sp => new DynamoNotificationReader(sp.GetRequiredService<IAmazonDynamoDB>(), notificationsTable));
 }
 
-// One INotificationReader whatever the mode: the Postgres reader (local), the DynamoDB reader
-// (lambda), or both merged, newest first.
-builder.Services.AddScoped<INotificationReader>(sp =>
+if (localDynamoConfigured)
 {
-    var readers = new List<INotificationReader>();
-    if (useLocal) readers.Add(new PostgresNotificationReader(sp.GetRequiredService<INotificationRepository>()));
-    if (useLambda) readers.Add(sp.GetRequiredService<DynamoNotificationReader>());
-    return readers.Count == 1 ? readers[0] : new CompositeNotificationReader(readers);
+    builder.Services.AddSingleton(_ =>
+    {
+        var config = new AmazonDynamoDBConfig
+        {
+            ServiceURL = localDynamoUrl,
+            AuthenticationRegion = builder.Configuration["DynamoLocal:Region"] ?? "us-east-2"
+        };
+        return new LocalDynamoReader(new DynamoNotificationReader(new AmazonDynamoDBClient(new Amazon.Runtime.BasicAWSCredentials("test", "test"), config), localDynamoTable!));
+    });
+}
+
+// The three notification sources: its reader when configured, or what to configure when not. "processing" says whether new
+// notifications are being written there in the current mode (a source can be readable without being fed).
+builder.Services.AddScoped(sp =>
+{
+    NotificationSourceEntry Entry(INotificationReader? reader, string detail, bool processing) =>
+        reader is not null ? new(reader, null, null, processing) : new(null, NotificationSourceStatus.ReasonNotConfigured, detail, false);
+
+    return new NotificationSourceCatalog(new Dictionary<string, NotificationSourceEntry>
+    {
+        [NotificationRecord.LocalSource] = Entry(
+            postgresConfigured ? new PostgresNotificationReader(sp.GetRequiredService<INotificationRepository>()) : null,
+            "Postgres:Password", useLocal),
+        [NotificationRecord.LambdaLocalSource] = Entry(
+            localDynamoConfigured ? sp.GetRequiredService<LocalDynamoReader>().Reader : null,
+            "DynamoLocal:ServiceUrl", useLambda && lambdaTarget == "local"),
+        [NotificationRecord.LambdaSource] = Entry(
+            awsConfigured ? sp.GetRequiredService<AwsDynamoReader>().Reader : null,
+            "Dynamo:NotificationsTable", useLambda && lambdaTarget == "aws"),
+    });
 });
+
+// One INotificationReader for the places that want "whatever exists" (an order's notifications): every configured source, merged
+// newest first, skipping a source that is down instead of failing the page.
+builder.Services.AddScoped<INotificationReader>(sp =>
+    new CompositeNotificationReader(sp.GetRequiredService<NotificationSourceCatalog>().Readers, tolerant: true));
 
 // TokenRevokedEvent is consumed in every mode, so a logged-out admin token stops working
 // here too (notes.md 84). The welcome/purchase consumers are only registered for the local flow.
@@ -153,10 +189,18 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-if (useLocal)
+if (postgresConfigured)
 {
     using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<NotificationsDbContext>().Database.Migrate();
+    try
+    {
+        scope.ServiceProvider.GetRequiredService<NotificationsDbContext>().Database.Migrate();
+    }
+    catch (Exception ex) when (!useLocal)
+    {
+        // Only reading history from PostgreSQL: a database that is down must not stop the service; the sources endpoint reports it.
+        app.Logger.LogWarning(ex, "PostgreSQL is not reachable; the local notifications source will be unavailable.");
+    }
 }
 
 app.UseExceptionHandler();

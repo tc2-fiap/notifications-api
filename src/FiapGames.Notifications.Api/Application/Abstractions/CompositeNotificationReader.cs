@@ -13,17 +13,28 @@ namespace FiapGames.Notifications.Api.Application.Abstractions;
 public sealed class CompositeNotificationReader : INotificationReader
 {
     private readonly IReadOnlyList<INotificationReader> _readers;
+    private readonly bool _tolerant;
 
-    public CompositeNotificationReader(IEnumerable<INotificationReader> readers)
+    /// <param name="tolerant">When true, a reader that throws is skipped (its rows are simply missing) instead of failing the whole read.</param>
+    public CompositeNotificationReader(IEnumerable<INotificationReader> readers, bool tolerant = false)
     {
         _readers = readers.ToList();
+        _tolerant = tolerant;
     }
 
     public async Task<IReadOnlyList<NotificationRecord>> GetByOrderIdAsync(Guid orderId, CancellationToken cancellationToken = default)
     {
         var all = new List<NotificationRecord>();
         foreach (var reader in _readers)
-            all.AddRange(await reader.GetByOrderIdAsync(orderId, cancellationToken));
+        {
+            try
+            {
+                all.AddRange(await reader.GetByOrderIdAsync(orderId, cancellationToken));
+            }
+            catch (Exception) when (_tolerant && !cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
         return all.OrderBy(n => n.CreatedAtUtc).ToList();
     }
 
@@ -37,9 +48,15 @@ public sealed class CompositeNotificationReader : INotificationReader
         long total = 0;
         foreach (var reader in _readers)
         {
-            var part = await reader.GetAllAdminAsync(window, type, status, from, to, cancellationToken);
-            merged.AddRange(part.Items);
-            total += part.TotalCount;
+            try
+            {
+                var part = await reader.GetAllAdminAsync(window, type, status, from, to, cancellationToken);
+                merged.AddRange(part.Items);
+                total += part.TotalCount;
+            }
+            catch (Exception) when (_tolerant && !cancellationToken.IsCancellationRequested)
+            {
+            }
         }
 
         var items = merged.OrderByDescending(n => n.CreatedAtUtc).Skip(request.Skip).Take(pageSize).ToList();

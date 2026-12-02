@@ -1,31 +1,30 @@
 {{- $p := (.Values.global.notifications).processor | default "local" }}
 {{- if not (has $p (list "local" "lambda" "both")) }}{{ fail (printf "global.notifications.processor must be local, lambda or both (got %q)" $p) }}{{ end }}
+{{- $aws := (.Values.global).aws | default dict }}
+{{- $local := $aws.local | default dict }}
+{{- $target := (.Values.global.notifications).lambdaTarget | default "auto" }}
+{{- if eq $target "auto" }}{{ $target = ternary "local" "aws" (and $local.enabled (not $aws.queueUrl)) }}{{ end }}
+{{- if not (has $target (list "aws" "local")) }}{{ fail (printf "global.notifications.lambdaTarget must be auto, aws or local (got %q)" $target) }}{{ end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: notifications-api-config
   namespace: {{ .Values.global.namespace }}
 data:
+  # Who PROCESSES new notifications (local | lambda | both), and which Lambda variant receives them (aws | local).
   NOTIFICATIONS_PROCESSOR: {{ $p | quote }}
-  # Local flow (processor local or both): the service stores its own notifications in Postgres.
+  NOTIFICATIONS_LAMBDA_TARGET: {{ $target | quote }}
+  # What can be READ is independent of the two settings above: every source that is configured is listed in the admin screen.
+  # Local source: this service's own PostgreSQL schema (always read; written only when the processor is local or both).
   POSTGRES_HOST: {{ .Values.postgres.host | quote }}
   POSTGRES_PORT: {{ .Values.postgres.port | quote }}
   POSTGRES_DATABASE: {{ .Values.postgres.database | quote }}
   POSTGRES_USERNAME: {{ .Values.postgres.username | quote }}
   POSTGRES_SEARCHPATH: {{ .Values.postgres.searchPath | quote }}
   EMAIL_PROVIDER: {{ .Values.email.provider | quote }}
-{{- if or (eq $p "lambda") (eq $p "both") }}
-  # Lambda flow (processor lambda or both): read what notifications-function stored in DynamoDB.
-{{- $local := ((.Values.global.aws).local | default dict) }}
-{{- if $local.enabled }}
-  # DynamoDB Local (started by the umbrella chart).
-  DYNAMO_NOTIFICATIONS_TABLE: {{ $local.notificationsTable | quote }}
-  DYNAMO_SERVICE_URL: {{ $local.dynamoUrl | quote }}
-  DYNAMO_REGION: {{ (.Values.global.aws).region | default "us-east-2" | quote }}
-{{- else }}
-  # Fail at render time rather than crash-looping at runtime without a table.
-  DYNAMO_NOTIFICATIONS_TABLE: {{ required "global.aws.notificationsTable is required when global.notifications.processor is lambda or both: use the NotificationsTableName output of the notifications-function stack (see orchestration's README), or set global.aws.local.enabled=true" (.Values.global.aws).notificationsTable | quote }}
-  DYNAMO_SERVICE_URL: ""
-  DYNAMO_REGION: {{ (.Values.global.aws).region | default "us-east-2" | quote }}
-{{- end }}
-{{- end }}
+  # Lambda on AWS: read when global.aws.notificationsTable is set (with the reader keys, aws.reader.*).
+  DYNAMO_NOTIFICATIONS_TABLE: {{ $aws.notificationsTable | default "" | quote }}
+  DYNAMO_REGION: {{ $aws.region | default "us-east-2" | quote }}
+  # Lambda local (DynamoDB Local started by the umbrella chart): read when global.aws.local.enabled is true.
+  DYNAMO_LOCAL_SERVICE_URL: {{ ternary $local.dynamoUrl "" (default false $local.enabled) | quote }}
+  DYNAMO_LOCAL_NOTIFICATIONS_TABLE: {{ ternary $local.notificationsTable "" (default false $local.enabled) | quote }}
