@@ -127,6 +127,11 @@ spec:
                 configMapKeyRef:
                   name: notifications-api-config
                   key: DYNAMO_NOTIFICATIONS_TABLE
+            - name: Dynamo__ServiceUrl
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: DYNAMO_SERVICE_URL
             - name: Dynamo__Region
               valueFrom:
                 configMapKeyRef:
