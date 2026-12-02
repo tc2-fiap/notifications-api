@@ -35,7 +35,8 @@ builder.Services.AddGlobalExceptionHandling();
 //   lambda - notifications-function (AWS Lambda) does, via sqs-bridge and SQS; this service
 //            only reads what the Lambda stored in DynamoDB.
 //   both   - both do (every event produces one notification from each), to compare them.
-// Each notification carries a Source ("local" or "lambda") saying which one processed it.
+// Each notification carries a Source saying which one processed it: "local" (this service), "lambda" (the function on AWS) or
+// "lambda-local" (the same function on the local SQS / DynamoDB stand-in).
 var processor = (builder.Configuration["Notifications:Processor"] ?? "local").Trim().ToLowerInvariant();
 if (processor is not ("local" or "lambda" or "both"))
     throw new InvalidOperationException($"Notifications:Processor must be local, lambda or both (got '{processor}').");

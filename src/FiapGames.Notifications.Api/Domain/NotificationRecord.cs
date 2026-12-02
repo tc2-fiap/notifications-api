@@ -21,8 +21,11 @@ public sealed record NotificationRecord(
     DateTime CreatedAtUtc,
     string Source = NotificationRecord.LambdaSource)
 {
-    /// <summary>Processed by notifications-function (AWS Lambda), stored in DynamoDB.</summary>
+    /// <summary>Processed by notifications-function on AWS (Lambda), stored in DynamoDB.</summary>
     public const string LambdaSource = "lambda";
+
+    /// <summary>Processed by notifications-function on the local stand-in (the runner), stored in DynamoDB Local.</summary>
+    public const string LambdaLocalSource = "lambda-local";
 
     /// <summary>Processed by this service's own consumers inside the cluster, stored in PostgreSQL.</summary>
     public const string LocalSource = "local";
