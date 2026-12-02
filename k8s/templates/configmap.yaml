@@ -21,7 +21,7 @@ data:
   # DynamoDB Local (started by the umbrella chart).
   DYNAMO_NOTIFICATIONS_TABLE: {{ $local.notificationsTable | quote }}
   DYNAMO_SERVICE_URL: {{ $local.dynamoUrl | quote }}
-  DYNAMO_REGION: "us-east-1"
+  DYNAMO_REGION: {{ (.Values.global.aws).region | default "us-east-2" | quote }}
 {{- else }}
   # Fail at render time rather than crash-looping at runtime without a table.
   DYNAMO_NOTIFICATIONS_TABLE: {{ required "global.aws.notificationsTable is required when global.notifications.processor is lambda or both: use the NotificationsTableName output of the notifications-function stack (see orchestration's README), or set global.aws.local.enabled=true" (.Values.global.aws).notificationsTable | quote }}
