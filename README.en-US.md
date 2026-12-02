@@ -35,9 +35,10 @@ Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Hel
 ## Test
 
 ```bash
-cd tests/FiapGames.Notifications.Tests && dotnet test   # DynamoDB reader tests are skipped without DYNAMODB_ENDPOINT
-# with DynamoDB Local running:  DYNAMODB_ENDPOINT=http://localhost:8000 dotnet test
+cd tests/FiapGames.Notifications.Tests && dotnet test
 ```
+
+The integration tests start a real Postgres (plus MongoDB in the catalog and DynamoDB Local in notifications) through Testcontainers, so they need **Docker** with socket access; without it they are skipped with a message. The form that works on any machine and measures coverage is `scripts/test-all.sh` in the `orchestration` repository (see [`TEST_COVERAGE.md`](https://github.com/tc2-fiap/documentation/blob/main/test-coverage/TEST_COVERAGE.md)).
 
 ## Documentation
 

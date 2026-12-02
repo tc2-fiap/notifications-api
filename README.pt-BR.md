@@ -36,9 +36,10 @@ Implantado pelo chart Helm [`orchestration`](https://github.com/tc2-fiap/orchest
 ## Testar
 
 ```bash
-cd tests/FiapGames.Notifications.Tests && dotnet test   # os testes do leitor DynamoDB são pulados sem DYNAMODB_ENDPOINT
-# com o DynamoDB Local rodando:  DYNAMODB_ENDPOINT=http://localhost:8000 dotnet test
+cd tests/FiapGames.Notifications.Tests && dotnet test
 ```
+
+Os testes de integração sobem Postgres (e, no catálogo, MongoDB; nas notificações, DynamoDB Local) de verdade por Testcontainers, então precisam de **Docker** com acesso ao socket; sem ele são pulados com uma mensagem. A forma que roda em qualquer máquina, e mede a cobertura, é `scripts/test-all.sh` no repositório `orchestration` (ver [`TEST_COVERAGE.md`](https://github.com/tc2-fiap/documentation/blob/main/test-coverage/TEST_COVERAGE.md)).
 
 ## Documentação
 

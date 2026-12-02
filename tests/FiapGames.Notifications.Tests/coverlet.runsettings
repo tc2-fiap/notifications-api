@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Coverage counts code we wrote. Generated code is left out: the OpenAPI XML-comment source generator output (obj/),
+     the EF migration Designer files and the model snapshot. Hand-written migrations (Up/Down) are NOT excluded: the
+     integration tests apply them to a real Postgres. See documentation/test-coverage/TEST_COVERAGE.md. -->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <ExcludeByFile>**/obj/**,**/*.Designer.cs,**/*ModelSnapshot.cs</ExcludeByFile>
+          <ExcludeByAttribute>GeneratedCodeAttribute</ExcludeByAttribute>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
