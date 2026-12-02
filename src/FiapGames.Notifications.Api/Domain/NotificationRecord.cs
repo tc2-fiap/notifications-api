@@ -1,10 +1,10 @@
 namespace FiapGames.Notifications.Api.Domain;
 
 /// <summary>
-/// One notification as notifications-function recorded it in DynamoDB. This service
-/// only ever reads these — it no longer creates, claims or sends anything — so there is
-/// no behaviour here, just the shape. Enum-like fields stay strings: the function owns
-/// those vocabularies and this reader must not break when it adds a value.
+/// One notification as a read model, whichever processor produced it: notifications-function
+/// (the Lambda, in DynamoDB) or this service's own local flow (PostgreSQL). Read-only: there is
+/// no behaviour here, just the shape. Enum-like fields stay strings so a reader does not break
+/// when a producer adds a value. <see cref="Source"/> says who processed it.
 /// </summary>
 public sealed record NotificationRecord(
     Guid Id,
@@ -18,4 +18,12 @@ public sealed record NotificationRecord(
     string Status,
     string? ProviderRequestPayload,
     string? ProviderResponsePayload,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    string Source = NotificationRecord.LambdaSource)
+{
+    /// <summary>Processed by notifications-function (AWS Lambda), stored in DynamoDB.</summary>
+    public const string LambdaSource = "lambda";
+
+    /// <summary>Processed by this service's own consumers inside the cluster, stored in PostgreSQL.</summary>
+    public const string LocalSource = "local";
+}

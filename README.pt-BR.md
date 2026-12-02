@@ -2,7 +2,15 @@
 
 # FIAP Games — Notifications API
 
-A visão administrativa **somente leitura** das notificações. O envio não é mais feito aqui: os e-mails de boas-vindas e de compra são enviados pela [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (uma AWS Lambda acionada por SQS), que registra cada resultado no DynamoDB — este serviço apenas lê essa tabela, para que as telas de auditoria do admin continuem funcionando. Não é dono de banco nem de schema.
+O serviço de notificações e a visão administrativa delas. **Quem processa** as notificações de boas-vindas e de compra é uma única configuração, `Notifications__Processor` (o `global.notifications.processor` do chart):
+
+- **`local`** (padrão) — este serviço consome `UserCreatedEvent` / `PaymentProcessedEvent` do RabbitMQ, "envia" o e-mail (log no console; Resend é opcional) e guarda a notificação no próprio schema do PostgreSQL (`notifications`, idempotente por uma chave de deduplicação).
+- **`lambda`** — a [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (uma AWS Lambda acionada por SQS, alimentada pelo `sqs-bridge`) faz isso e registra o resultado no DynamoDB; este serviço só lê essa tabela.
+- **`both`** — os dois processam cada evento (duas linhas por evento), para compará-los.
+
+Toda notificação tem um **`source`** (`local` ou `lambda`) na resposta da API, mostrado como selo e filtro nas telas do admin. Os endpoints de admin leem os armazenamentos ativos (mesclados, do mais novo ao mais antigo, quando são os dois).
+
+(Texto anterior, ainda válido para o modo `lambda`:) A visão administrativa **somente leitura** das notificações. O envio não é mais feito aqui: os e-mails de boas-vindas e de compra são enviados pela [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (uma AWS Lambda acionada por SQS), que registra cada resultado no DynamoDB — este serviço apenas lê essa tabela, para que as telas de auditoria do admin continuem funcionando. Não é dono de banco nem de schema.
 
 ## Rodar de forma independente
 

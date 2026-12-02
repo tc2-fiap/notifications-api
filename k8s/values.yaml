@@ -8,5 +8,18 @@ image:
 service:
   port: 8080
 
-# The table name and region are not set here: they come from the umbrella chart's
-# global.aws.* (the notifications-function stack's NotificationsTableName output).
+# Which processor handles welcome/purchase notifications is global.notifications.processor
+# (local | lambda | both), set once in the umbrella chart. These two blocks only matter for
+# the local flow, which stores notifications in this service's own Postgres schema.
+postgres:
+  host: postgres
+  port: "5432"
+  database: fiap_games
+  username: notifications_role
+  searchPath: notifications
+
+email:
+  provider: console
+
+# The DynamoDB table name and region are not set here either: they come from the umbrella
+# chart's global.aws.* (the notifications-function stack's NotificationsTableName output).

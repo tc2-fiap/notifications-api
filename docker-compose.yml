@@ -30,7 +30,7 @@ services:
     environment:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
-      AWS_DEFAULT_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-2
     volumes:
       - ./dynamodb-init:/init:ro
     entrypoint: ["/bin/sh", "-c"]
@@ -49,7 +49,10 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Dynamo__NotificationsTable: notifications
-      Dynamo__Region: us-east-1
+      # Standalone, this service reads DynamoDB Local (the Lambda path); the local flow needs Postgres, which
+      # only the full system (orchestration) provides. See Notifications__Processor in the README.
+      Notifications__Processor: lambda
+      Dynamo__Region: us-east-2
       Dynamo__ServiceUrl: http://dynamodb:8000
       RabbitMq__Host: rabbitmq
       RabbitMq__VirtualHost: "/"

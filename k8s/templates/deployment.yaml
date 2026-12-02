@@ -1,3 +1,7 @@
+{{- $p := (.Values.global.notifications).processor | default "local" }}
+{{- if not (has $p (list "local" "lambda" "both")) }}{{ fail (printf "global.notifications.processor must be local, lambda or both (got %q)" $p) }}{{ end }}
+{{- $local := or (eq $p "local") (eq $p "both") }}
+{{- $lambda := or (eq $p "lambda") (eq $p "both") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,6 +23,40 @@ spec:
         runAsNonRoot: true
         runAsUser: 1654
       automountServiceAccountToken: false
+{{- if $local }}
+      initContainers:
+        # See users-api's deployment.yaml for why this guards against a
+        # transient crash on a genuinely cold cluster bring-up.
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          securityContext:
+            runAsUser: 70
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          command:
+            - sh
+            - -c
+            - until pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT"; do echo waiting for postgres; sleep 2; done
+          env:
+            - name: POSTGRES_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_HOST
+            - name: POSTGRES_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_PORT
+{{- end }}
       containers:
         - name: notifications-api
           securityContext:
@@ -39,6 +77,46 @@ spec:
           env:
             - name: ASPNETCORE_ENVIRONMENT
               value: "Production"
+            - name: Notifications__Processor
+              value: {{ $p | quote }}
+{{- if $local }}
+            - name: Postgres__Host
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_HOST
+            - name: Postgres__Port
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_PORT
+            - name: Postgres__Database
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_DATABASE
+            - name: Postgres__Username
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_USERNAME
+            - name: Postgres__SearchPath
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: POSTGRES_SEARCHPATH
+            - name: Postgres__Password
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: NOTIFICATIONS_DB_PASSWORD
+            - name: Email__Provider
+              valueFrom:
+                configMapKeyRef:
+                  name: notifications-api-config
+                  key: EMAIL_PROVIDER
+{{- end }}
+{{- if $lambda }}
             - name: Dynamo__NotificationsTable
               valueFrom:
                 configMapKeyRef:
@@ -61,6 +139,7 @@ spec:
                 secretKeyRef:
                   name: aws-credentials
                   key: READER_AWS_SECRET_ACCESS_KEY
+{{- end }}
             - name: RabbitMq__Host
               value: "rabbitmq"
             - name: RabbitMq__VirtualHost

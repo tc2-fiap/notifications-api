@@ -1,9 +1,22 @@
+{{- $p := (.Values.global.notifications).processor | default "local" }}
+{{- if not (has $p (list "local" "lambda" "both")) }}{{ fail (printf "global.notifications.processor must be local, lambda or both (got %q)" $p) }}{{ end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: notifications-api-config
   namespace: {{ .Values.global.namespace }}
 data:
+  NOTIFICATIONS_PROCESSOR: {{ $p | quote }}
+  # Local flow (processor local or both): the service stores its own notifications in Postgres.
+  POSTGRES_HOST: {{ .Values.postgres.host | quote }}
+  POSTGRES_PORT: {{ .Values.postgres.port | quote }}
+  POSTGRES_DATABASE: {{ .Values.postgres.database | quote }}
+  POSTGRES_USERNAME: {{ .Values.postgres.username | quote }}
+  POSTGRES_SEARCHPATH: {{ .Values.postgres.searchPath | quote }}
+  EMAIL_PROVIDER: {{ .Values.email.provider | quote }}
+{{- if or (eq $p "lambda") (eq $p "both") }}
+  # Lambda flow (processor lambda or both): read what notifications-function stored in DynamoDB.
   # Fail at render time rather than crash-looping at runtime without a table.
-  DYNAMO_NOTIFICATIONS_TABLE: {{ required "global.aws.notificationsTable is required: use the NotificationsTableName output of the notifications-function stack (see orchestration's README)" (.Values.global.aws).notificationsTable | quote }}
+  DYNAMO_NOTIFICATIONS_TABLE: {{ required "global.aws.notificationsTable is required when global.notifications.processor is lambda or both: use the NotificationsTableName output of the notifications-function stack (see orchestration's README)" (.Values.global.aws).notificationsTable | quote }}
   DYNAMO_REGION: {{ (.Values.global.aws).region | default "us-east-2" | quote }}
+{{- end }}

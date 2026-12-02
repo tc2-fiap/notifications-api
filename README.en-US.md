@@ -2,7 +2,13 @@
 
 # FIAP Games — Notifications API
 
-The **read-only** admin view of notifications. Sending is no longer done here: welcome and purchase emails are sent by [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (an AWS Lambda triggered by SQS), which records every outcome in DynamoDB — this service only reads that table so the admin audit screens keep working. It owns no database and no schema.
+The notifications service and the admin view of them. **Who processes** the welcome and purchase notifications is one setting, `Notifications__Processor` (the chart's `global.notifications.processor`):
+
+- **`local`** (default) — this service consumes `UserCreatedEvent` / `PaymentProcessedEvent` from RabbitMQ, "sends" the e-mail (console log; Resend is opt-in) and stores the notification in its own PostgreSQL schema (`notifications`, idempotent on a dedupe key).
+- **`lambda`** — [`notifications-function`](https://github.com/tc2-fiap/notifications-function) (an AWS Lambda triggered by SQS, fed by `sqs-bridge`) does it and records the outcome in DynamoDB; this service only reads that table.
+- **`both`** — both process every event (two rows per event), to compare them.
+
+Every notification has a **`source`** (`local` or `lambda`) in the API response, shown as a badge and filter in the admin screens. The admin endpoints read whichever stores are active (merged, newest first, when both are).
 
 ## Run standalone
 
@@ -11,7 +17,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Brings up this service plus RabbitMQ and DynamoDB Local (with the table created), no AWS account needed. API on `localhost:8082`, Swagger at `/swagger`.
+Brings up this service in `lambda` mode (it only reads) plus RabbitMQ and DynamoDB Local (with the table created), no AWS account needed. The `local` flow needs PostgreSQL, which only the full system provides. API on `localhost:8082`, Swagger at `/swagger`.
 
 ## Run as part of the system
 
@@ -19,8 +25,9 @@ Deployed by the [`orchestration`](https://github.com/tc2-fiap/orchestration) Hel
 
 ## What's here
 
-- `Infrastructure/Dynamo/DynamoNotificationReader.cs` — the only data access: Queries the function's `by-created` / `by-order` indexes. Its item shape is a contract with `notifications-function`; the tests pin it.
-- The one RabbitMQ consumer left is `TokenRevokedEvent` (so a logged-out admin token stops working here too, `../documentation/spec/notes.md` 84). It no longer consumes `UserCreatedEvent` or `PaymentProcessedEvent`.
+- `Program.cs` picks the readers and consumers from `Notifications:Processor`; `CompositeNotificationReader` merges the two stores in `both` mode. `Infrastructure/Persistence/` (EF Core, the `notifications` schema, migrations), `Consumers/UserCreatedConsumer.cs` / `PaymentProcessedConsumer.cs` and `Infrastructure/Email/` are the local flow, restored from before Phase 3 (`../documentation/spec/notes.md` 106); they run only in `local`/`both`.
+- `Infrastructure/Dynamo/DynamoNotificationReader.cs` — the Lambda path's data access: Queries the function's `by-created` / `by-order` indexes. Its item shape is a contract with `notifications-function`; the tests pin it.
+- `TokenRevokedEvent` is consumed in every mode (so a logged-out admin token stops working here too, `../documentation/spec/notes.md` 84).
 - Paging is cut from the matching set (DynamoDB has no OFFSET), read in full up to 2000 rows — plenty for an admin audit view.
 - `GET /api/notifications?orderId=` — admin-only, one order's notifications.
 - `GET /api/notifications/admin` — admin-only, paginated, filterable by `type`/`status`/`from`/`to`; every notification across every order, not just one (`../documentation/spec/notes.md` 43).

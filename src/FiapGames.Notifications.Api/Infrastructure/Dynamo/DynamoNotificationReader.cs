@@ -145,5 +145,7 @@ public sealed class DynamoNotificationReader : INotificationReader
         item["Status"].S,
         item.TryGetValue("ProviderRequestPayload", out var request) ? request.S : null,
         item.TryGetValue("ProviderResponsePayload", out var response) ? response.S : null,
-        DateTime.Parse(item["CreatedAtUtc"].S, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+        DateTime.Parse(item["CreatedAtUtc"].S, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+        // Rows written before the attribute existed were all the Lambda's.
+        item.TryGetValue("Source", out var source) && !string.IsNullOrEmpty(source.S) ? source.S : NotificationRecord.LambdaSource);
 }

@@ -39,4 +39,28 @@ public class DynamoMappingTests
         Assert.Null(record.ProviderRequestPayload);
         Assert.Equal(DateTimeKind.Utc, record.CreatedAtUtc.Kind);
     }
+
+    [Fact]
+    public void ToRecord_SourceDefaultsToLambda_WhenTheAttributeIsAbsent()
+    {
+        var item = BaseItem();
+
+        Assert.Equal("lambda", DynamoNotificationReader.ToRecord(item).Source);
+    }
+
+    [Fact]
+    public void ToRecord_ReadsTheSourceAttribute()
+    {
+        var item = BaseItem();
+        item["Source"] = new("lambda");
+
+        Assert.Equal("lambda", DynamoNotificationReader.ToRecord(item).Source);
+    }
+
+    private static Dictionary<string, AttributeValue> BaseItem() => new()
+    {
+        ["Id"] = new(Guid.NewGuid().ToString()), ["Type"] = new("Welcome"), ["UserId"] = new(Guid.NewGuid().ToString()),
+        ["Recipient"] = new("a@b.c"), ["Subject"] = new("s"), ["Body"] = new("b"), ["Channel"] = new("Console"),
+        ["Status"] = new("Sent"), ["CreatedAtUtc"] = new("2026-01-01T10:00:00.0000000Z")
+    };
 }
