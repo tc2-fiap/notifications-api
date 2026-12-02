@@ -1,19 +1,23 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 using FiapGames.Shared.Infrastructure.Settings;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace FiapGames.Shared.Infrastructure.Auth;
 
+/// <summary>Signs tokens with RS256 and the private key. Only users-api has that key; elsewhere this is never called.</summary>
 public sealed class JwtTokenService : ITokenService
 {
     private readonly JwtSettings _settings;
+    private readonly Lazy<SigningCredentials> _credentials;
 
     public JwtTokenService(IOptions<JwtSettings> settings)
     {
         _settings = settings.Value;
+        // Lazy: the services that only validate tokens are not given the private key and must still start.
+        _credentials = new Lazy<SigningCredentials>(() =>
+            new SigningCredentials(JwtKeys.LoadPrivate(_settings.PrivateKeyPem), SecurityAlgorithms.RsaSha256));
     }
 
     public string GenerateToken(Guid userId, string email, string role)
@@ -26,15 +30,12 @@ public sealed class JwtTokenService : ITokenService
             new Claim(ClaimTypes.Role, role)
         };
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Secret));
-        var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
         var token = new JwtSecurityToken(
             issuer: _settings.Issuer,
             audience: _settings.Audience,
             claims: claims,
             expires: DateTime.UtcNow.AddMinutes(_settings.ExpiryMinutes),
-            signingCredentials: credentials);
+            signingCredentials: _credentials.Value);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }

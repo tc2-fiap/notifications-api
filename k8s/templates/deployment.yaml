@@ -159,11 +159,11 @@ spec:
                 secretKeyRef:
                   name: rabbitmq-credentials
                   key: RABBITMQ_DEFAULT_PASS
-            - name: Jwt__Secret
+            - name: Jwt__PublicKeyPem
               valueFrom:
-                secretKeyRef:
-                  name: jwt-credentials
-                  key: JWT_SECRET
+                configMapKeyRef:
+                  name: jwt-config
+                  key: JWT_PUBLIC_KEY_PEM
             - name: Jwt__Issuer
               valueFrom:
                 configMapKeyRef:

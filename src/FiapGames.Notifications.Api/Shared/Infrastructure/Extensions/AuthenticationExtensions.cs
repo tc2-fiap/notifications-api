@@ -1,4 +1,3 @@
-using System.Text;
 using FiapGames.Shared.Infrastructure.Auth;
 using FiapGames.Shared.Infrastructure.Settings;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -32,9 +31,13 @@ public static class AuthenticationExtensions
                 ValidateAudience = true,
                 ValidateLifetime = true,
                 ValidateIssuerSigningKey = true,
+                RequireSignedTokens = true,
                 ValidIssuer = jwtSettings.Issuer,
                 ValidAudience = jwtSettings.Audience,
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret)),
+                IssuerSigningKey = JwtKeys.LoadPublic(jwtSettings.PublicKeyPem),
+                // Only RS256: a token cannot choose a weaker or different algorithm ("alg" confusion, e.g. HS256 keyed
+                // with the public key, or "none") — notes.md 111.
+                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
                 ClockSkew = TimeSpan.FromSeconds(30)
             };
 
@@ -44,6 +47,15 @@ public static class AuthenticationExtensions
             // in-memory, per-pod store rather than a persisted one.
             options.Events = new JwtBearerEvents
             {
+                // The browser sends the token in an HttpOnly cookie, not in a header it could read or leak. A client that
+                // sends "Authorization: Bearer ..." (scripts, service to service) keeps working and takes precedence.
+                OnMessageReceived = context =>
+                {
+                    if (string.IsNullOrEmpty(context.Token) && !context.Request.Headers.ContainsKey("Authorization"))
+                        context.Token = context.Request.Cookies[jwtSettings.CookieName];
+
+                    return Task.CompletedTask;
+                },
                 OnTokenValidated = context =>
                 {
                     var jti = context.Principal?.FindFirst("jti")?.Value;

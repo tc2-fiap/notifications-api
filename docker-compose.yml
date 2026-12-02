@@ -58,7 +58,7 @@ services:
       RabbitMq__VirtualHost: "/"
       RabbitMq__Username: ${RABBITMQ_USER:-fiap}
       RabbitMq__Password: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
-      Jwt__Secret: ${JWT_SECRET:?JWT_SECRET must be set}
+      Jwt__PublicKeyPem: ${JWT_PUBLIC_KEY_PEM:?JWT_PUBLIC_KEY_PEM must be set}
       Jwt__Issuer: FiapGames
       Jwt__Audience: FiapGames.Client
       Jwt__ExpiryMinutes: "60"
