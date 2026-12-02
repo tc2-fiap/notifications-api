@@ -1,5 +1,5 @@
 # Base images are pinned by digest so a build is reproducible; Dependabot (docker ecosystem) proposes the bumps.
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:046c6df62a10abcd536338aeefa0aba0faa63d028f35250e50ef62feb2a034db AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
 WORKDIR /src
 
 # git is needed only to bake this image's own commit SHA into
