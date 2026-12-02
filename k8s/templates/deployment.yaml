@@ -22,6 +22,8 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 1654
+        seccompProfile:
+          type: RuntimeDefault
       automountServiceAccountToken: false
 {{- if $local }}
       initContainers:
@@ -61,6 +63,7 @@ spec:
         - name: notifications-api
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           resources:
@@ -75,6 +78,8 @@ spec:
           ports:
             - containerPort: 8080
           env:
+            - name: HOME
+              value: /tmp
             - name: ASPNETCORE_ENVIRONMENT
               value: "Production"
             - name: Notifications__Processor
@@ -174,6 +179,9 @@ spec:
                 configMapKeyRef:
                   name: jwt-config
                   key: JWT_EXPIRY_MINUTES
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /health
@@ -186,3 +194,6 @@ spec:
               port: 8080
             initialDelaySeconds: 20
             periodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir: {}
