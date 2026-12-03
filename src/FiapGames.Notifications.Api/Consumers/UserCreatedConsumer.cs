@@ -11,17 +11,20 @@ public sealed class UserCreatedConsumer : IConsumer<UserCreatedEvent>
     private readonly INotificationRepository _repository;
     private readonly IUserProjectionRepository _userProjections;
     private readonly IEmailSender _emailSender;
+    private readonly IBusinessMetrics _metrics;
     private readonly ILogger<UserCreatedConsumer> _logger;
 
     public UserCreatedConsumer(
         INotificationRepository repository,
         IUserProjectionRepository userProjections,
         IEmailSender emailSender,
+        IBusinessMetrics metrics,
         ILogger<UserCreatedConsumer> logger)
     {
         _repository = repository;
         _userProjections = userProjections;
         _emailSender = emailSender;
+        _metrics = metrics;
         _logger = logger;
     }
 
@@ -49,8 +52,12 @@ public sealed class UserCreatedConsumer : IConsumer<UserCreatedEvent>
 
         var result = await _emailSender.SendAsync(message.Email, subject, body, context.CancellationToken);
 
-        notification.Complete(subject, body, _emailSender.Channel, result.Success ? DeliveryStatus.Sent : DeliveryStatus.Failed, result.RequestPayload, result.ResponsePayload);
+        var status = result.Success ? DeliveryStatus.Sent : DeliveryStatus.Failed;
+        notification.Complete(subject, body, _emailSender.Channel, status, result.RequestPayload, result.ResponsePayload);
         await _repository.SaveChangesAsync(context.CancellationToken);
+
+        // Counted only once the outcome is persisted; a duplicate returned above and never gets here.
+        _metrics.NotificationProcessed(notification.Type, status);
 
         _logger.LogInformation("Sent welcome email to {Email} for user {UserId} ({Name})", message.Email, message.UserId, message.Name);
     }

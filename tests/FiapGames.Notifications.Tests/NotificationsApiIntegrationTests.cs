@@ -326,4 +326,21 @@ public class NotificationsApiIntegrationTests(PostgresFixture postgres)
             await Task.Delay(100);
         Assert.True(condition(), "timed out waiting for the message to be consumed");
     }
+
+    [SkippableFact]
+    public async Task Metrics_are_exposed_without_authentication_and_carry_no_recipient_data()
+    {
+        using var factory = Local();
+        var harness = factory.Services.GetRequiredService<ITestHarness>();
+        await harness.Start();
+        await harness.Bus.Publish(new UserCreatedEvent(Guid.NewGuid(), "Ana", "metrics-ana@example.com"));
+        await WaitFor(() => harness.GetConsumerHarness<UserCreatedConsumer>().Consumed.Select<UserCreatedEvent>().Any());
+
+        var response = await factory.CreateClient().GetAsync("/metrics");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var metrics = await response.Content.ReadAsStringAsync();
+        Assert.Contains("fiapgames_notifications_total{type=\"welcome\",status=\"sent\"}", metrics);
+        Assert.DoesNotContain("metrics-ana@example.com", metrics);
+    }
 }

@@ -11,17 +11,20 @@ public sealed class PaymentProcessedConsumer : IConsumer<PaymentProcessedEvent>
     private readonly INotificationRepository _repository;
     private readonly IUserProjectionRepository _userProjections;
     private readonly IEmailSender _emailSender;
+    private readonly IBusinessMetrics _metrics;
     private readonly ILogger<PaymentProcessedConsumer> _logger;
 
     public PaymentProcessedConsumer(
         INotificationRepository repository,
         IUserProjectionRepository userProjections,
         IEmailSender emailSender,
+        IBusinessMetrics metrics,
         ILogger<PaymentProcessedConsumer> logger)
     {
         _repository = repository;
         _userProjections = userProjections;
         _emailSender = emailSender;
+        _metrics = metrics;
         _logger = logger;
     }
 
@@ -52,8 +55,12 @@ public sealed class PaymentProcessedConsumer : IConsumer<PaymentProcessedEvent>
 
         var result = await _emailSender.SendAsync(user.Email, subject, body, context.CancellationToken);
 
-        notification.Complete(subject, body, _emailSender.Channel, result.Success ? DeliveryStatus.Sent : DeliveryStatus.Failed, result.RequestPayload, result.ResponsePayload);
+        var status = result.Success ? DeliveryStatus.Sent : DeliveryStatus.Failed;
+        notification.Complete(subject, body, _emailSender.Channel, status, result.RequestPayload, result.ResponsePayload);
         await _repository.SaveChangesAsync(context.CancellationToken);
+
+        // Counted only once the outcome is persisted; a duplicate returned above and never gets here.
+        _metrics.NotificationProcessed(notification.Type, status);
 
         _logger.LogInformation("Sent {Type} notification for order {OrderId} to user {UserId}", type, message.OrderId, message.UserId);
     }

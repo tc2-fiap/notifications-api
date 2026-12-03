@@ -6,7 +6,9 @@ using FiapGames.Notifications.Api.Endpoints;
 using FiapGames.Notifications.Api.Infrastructure.Dynamo;
 using FiapGames.Notifications.Api.Infrastructure.Email;
 using FiapGames.Notifications.Api.Infrastructure.Persistence;
+using FiapGames.Notifications.Api.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
+using Prometheus;
 using FiapGames.Shared.Infrastructure.Extensions;
 using MassTransit;
 using Serilog;
@@ -29,6 +31,9 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddGlobalExceptionHandling();
+
+// Registered in every processor mode so /metrics always exists (the counter only moves when the local consumers run).
+builder.Services.AddSingleton<IBusinessMetrics, PrometheusBusinessMetrics>();
 
 // Who processes Welcome/purchase notifications is chosen by one setting,
 // Notifications:Processor (env var Notifications__Processor):
@@ -203,6 +208,12 @@ if (postgresConfigured)
     }
 }
 
+// Request metrics (rate, errors, latency) go first, outside the exception handler and
+// before authentication, so 401/403 are counted. The /metrics endpoint is
+// cluster-internal only: Kong has no route to it and a NetworkPolicy lets
+// only Prometheus reach this pod's port.
+app.UseHttpMetrics();
+
 app.UseExceptionHandler();
 
 app.UseSerilogRequestLogging();
@@ -225,6 +236,7 @@ static IResult GetVersion()
 }
 
 app.MapHealthChecks("/health");
+app.MapMetrics();
 app.MapGet("/version", GetVersion);
 
 app.MapNotificationsEndpoints(GetVersion);
